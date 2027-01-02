@@ -34,7 +34,7 @@ lxc_fit_label() {
 }
 
 # Whiptail consumes /dev/tty directly and has no third button on --yesno.
-# Relay just these dialogs through a PTY so B can request Back / Cancel.
+# Relay just these dialogs through a PTY so B goes back and Ctrl+C cancels.
 lxc_choice_dialog() {
   python3 -I -c '
 import fcntl, os, pty, select, signal, sys, termios, tty
@@ -74,6 +74,7 @@ try:
             data = os.read(fd, 256)
             if not data or data in (b"b", b"B", b"\x03"):
                 back = True
+                status = 255 if data in (b"b", b"B") else 130
                 os.kill(pid, signal.SIGTERM)
                 os.write(1, b"\x1b[0m\x1b[?25h\x1b[?1049l")
                 break
@@ -159,7 +160,7 @@ whiptail() {
     if [[ "${args[box]}" == --yesno && "${wizard_buttons:-}" == yes ]]; then
       # Center each wrapped line within newt's two-cell side margins.
       local inner=$((width - 4)) centered="" padded hint="← →  Select"
-      [[ "$relay" != yes ]] || hint+="     B  Back / Cancel"
+      [[ "$relay" != yes ]] || hint+="     B  Back   Ctrl+C  Cancel"
       while IFS= read -r line; do
         line="${line%"${line##*[! ]}"}"
         printf -v padded '%*s%s' "$(((inner - ${#line}) / 2))" "" "$line"

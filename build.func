@@ -1417,23 +1417,13 @@ wizard_boolean() {
   if whiptail --backtitle "${backtitle:-Advanced Install}" --title "$title" \
     "${options[@]}" --yesno "$question" "$height" "$width" >&2; then
     printf 'yes\n'
-  elif [[ $? == 1 ]]; then
-    printf 'no\n'
   else
-    return 1
+    case $? in
+      1) printf 'no\n' ;;
+      130) return 130 ;;
+      *) return 1 ;;
+    esac
   fi
-}
-
-wizard_navigation() {
-  local action
-  action=$(whiptail --title "NAVIGATION" --ok-button Select --cancel-button Resume \
-    --menu "Return to the previous step or cancel this installation?" 12 64 2 \
-    Back "Previous step" Cancel "Exit without creating a container" 3>&1 1>&2 2>&3) || return 0
-  case "$action" in
-    Back) return 1 ;;
-    Cancel) exit_script ;;
-  esac
-  return 0
 }
 
 # Collect access settings before OS selection. Back from the OS picker
@@ -1442,10 +1432,7 @@ advanced_access_setup() {
   while true; do
     HOST_USER_SETUP_DONE=0
     configure_ssh_settings "Users and SSH keys" || exit_script
-    while true; do
-      if choose_os_version "Back / Cancel"; then return 0; fi
-      wizard_navigation || break
-    done
+    if choose_os_version "Back"; then return 0; fi
   done
 }
 
@@ -1583,7 +1570,7 @@ advanced_settings() {
 
       if result=$(whiptail --backtitle "$backtitle" \
         --title "CONTAINER TYPE" \
-        --ok-button "Next" --cancel-button "Back / Cancel" \
+        --ok-button "Next" --cancel-button "Back" \
         --radiolist "\nChoose container type:\n\nUse SPACE to select, ENTER to confirm." 14 58 2 \
         "1" "Unprivileged (recommended)" $default_on \
         "0" "Privileged" $default_off \
@@ -1598,10 +1585,11 @@ advanced_settings() {
         [[ -n "$result" ]] && _ct_type="$result"
         ((STEP++))
       else
-        if ! wizard_navigation; then
-          if ! choose_os_version "Back / Cancel"; then
-            wizard_navigation || advanced_access_setup
-          fi
+        if [[ "$editing" == 1 ]]; then
+          STEP=$MAX_STEP
+          editing=0
+        else
+          choose_os_version Back || advanced_access_setup
         fi
       fi
       ;;
@@ -1611,12 +1599,12 @@ advanced_settings() {
     # ═══════════════════════════════════════════════════════════════════════════
     2)
       if [[ -n "$_pw" ]]; then
-        result=$(whiptail --title "ROOT PASSWORD" --cancel-button "Back / Cancel" --menu "Root password" 11 58 2 Keep "Keep existing password" Change "Change or clear password" 3>&1 1>&2 2>&3) || { wizard_navigation || ((STEP--)); continue; }
+        result=$(whiptail --title "ROOT PASSWORD" --cancel-button "Back" --menu "Root password" 11 58 2 Keep "Keep existing password" Change "Change or clear password" 3>&1 1>&2 2>&3) || { ((STEP--)); continue; }
         if [[ "$result" == Keep ]]; then ((STEP++)); continue; fi
       fi
       if PW1=$(whiptail --backtitle "$backtitle" \
         --title "ROOT PASSWORD" \
-        --ok-button "Next" --cancel-button "Back / Cancel" \
+        --ok-button "Next" --cancel-button "Back" \
         --passwordbox "\nSet Root Password (needed for root ssh access)\n\nLeave blank for automatic login (no password)" 12 58 \
         3>&1 1>&2 2>&3); then
 
@@ -1647,7 +1635,7 @@ advanced_settings() {
           fi
         fi
       else
-        wizard_navigation || ((STEP--))
+        ((STEP--))
       fi
       ;;
 
@@ -1655,11 +1643,11 @@ advanced_settings() {
     # STEP 3: Container ID
     # ═══════════════════════════════════════════════════════════════════════════
     3)
-      if result=$(prompt_available_ctid "$_ct_id" "$backtitle" "Back / Cancel"); then
+      if result=$(prompt_available_ctid "$_ct_id" "$backtitle" "Back"); then
         _ct_id="$result"
         ((STEP++))
       else
-        wizard_navigation || ((STEP--))
+        ((STEP--))
       fi
       ;;
 
@@ -1669,7 +1657,7 @@ advanced_settings() {
     4)
       if result=$(whiptail --backtitle "$backtitle" \
         --title "HOSTNAME" \
-        --ok-button "Next" --cancel-button "Back / Cancel" \
+        --ok-button "Next" --cancel-button "Back" \
         --inputbox "\nSet Hostname (lowercase, letters/digits/hyphens/dots)" 10 58 "$_hostname" \
         3>&1 1>&2 2>&3); then
         local hn_test="${result:-$NSAPP}"
@@ -1681,7 +1669,7 @@ advanced_settings() {
           whiptail --msgbox "Invalid hostname: '$hn_test'\n\nUse lowercase letters, digits, hyphens, and dots. Dots must separate valid labels." 10 58
         fi
       else
-        wizard_navigation || ((STEP--))
+        ((STEP--))
       fi
       ;;
 
@@ -1691,7 +1679,7 @@ advanced_settings() {
     5)
       if result=$(whiptail --backtitle "$backtitle" \
         --title "DISK SIZE" \
-        --ok-button "Next" --cancel-button "Back / Cancel" \
+        --ok-button "Next" --cancel-button "Back" \
         --inputbox "\nSet Disk Size in GB" 10 58 "$_disk_size" \
         3>&1 1>&2 2>&3); then
         local disk_test="${result:-$var_disk}"
@@ -1702,7 +1690,7 @@ advanced_settings() {
           whiptail --msgbox "Disk size must be a positive integer!" 8 58
         fi
       else
-        wizard_navigation || ((STEP--))
+        ((STEP--))
       fi
       ;;
 
@@ -1712,7 +1700,7 @@ advanced_settings() {
     6)
       if result=$(whiptail --backtitle "$backtitle" \
         --title "CPU CORES" \
-        --ok-button "Next" --cancel-button "Back / Cancel" \
+        --ok-button "Next" --cancel-button "Back" \
         --inputbox "\nAllocate CPU Cores" 10 58 "$_core_count" \
         3>&1 1>&2 2>&3); then
         local cpu_test="${result:-$var_cpu}"
@@ -1723,7 +1711,7 @@ advanced_settings() {
           whiptail --msgbox "CPU core count must be a positive integer!" 8 58
         fi
       else
-        wizard_navigation || ((STEP--))
+        ((STEP--))
       fi
       ;;
 
@@ -1736,12 +1724,12 @@ advanced_settings() {
         512|1024|2048|4096|8192|16384|32768) ram_default="$_ram_size" ;;
       esac
       if ! result=$(whiptail --backtitle "$backtitle" --title "RAM SIZE" \
-        --ok-button Next --cancel-button "Back / Cancel" --notags --default-item "$ram_default" \
+        --ok-button Next --cancel-button "Back" --notags --default-item "$ram_default" \
         --menu "Choose RAM size (current: $_ram_size MiB)" 17 58 8 \
         512 "512 MB" 1024 "1 GB" 2048 "2 GB" 4096 "4 GB" \
         8192 "8 GB" 16384 "16 GB" 32768 "32 GB" custom "Custom" \
         3>&1 1>&2 2>&3); then
-        wizard_navigation || ((STEP--))
+        ((STEP--))
         continue
       fi
       if [[ "$result" == custom ]]; then
@@ -1779,14 +1767,14 @@ advanced_settings() {
       else
         if result=$(whiptail --backtitle "$backtitle" \
           --title "NETWORK BRIDGE" \
-          --ok-button "Next" --cancel-button "Back / Cancel" \
+          --ok-button "Next" --cancel-button "Back" \
           --default-item "$_bridge" --menu "\nSelect network bridge:" 16 58 6 \
           "${BRIDGE_MENU_OPTIONS[@]}" \
           3>&1 1>&2 2>&3); then
           _bridge="${result:-vmbr0}"
           ((STEP++))
         else
-          wizard_navigation || ((STEP--))
+          ((STEP--))
         fi
       fi
       ;;
@@ -1799,7 +1787,7 @@ advanced_settings() {
       [[ "$_net" == dhcp || -z "$_net" ]] && ipv4_mode=dhcp
       if result=$(whiptail --backtitle "$backtitle" \
         --title "IPv4 CONFIGURATION" \
-        --ok-button "Next" --cancel-button "Back / Cancel" \
+        --ok-button "Next" --cancel-button "Back" \
         --default-item "$ipv4_mode" --menu "\nSelect IPv4 Address Assignment:" 14 60 2 \
         "dhcp" "Automatic (DHCP, recommended)" \
         "static" "Static (manual entry)" \
@@ -1839,10 +1827,8 @@ advanced_settings() {
           ((STEP++))
         fi
       else
-        if ! wizard_navigation; then
-          STEP=8
-          [[ ${#BRIDGE_MENU_OPTIONS[@]} -gt 0 ]] || STEP=7
-        fi
+        STEP=8
+        [[ ${#BRIDGE_MENU_OPTIONS[@]} -gt 0 ]] || STEP=7
       fi
       ;;
 
@@ -1852,7 +1838,7 @@ advanced_settings() {
     10)
       if result=$(whiptail --backtitle "$backtitle" \
         --title "IPv6 CONFIGURATION" \
-        --ok-button "Next" --cancel-button "Back / Cancel" \
+        --ok-button "Next" --cancel-button "Back" \
         --default-item "$_ipv6_method" --menu "\nSelect IPv6 Address Management:" 16 70 5 \
         "auto" "SLAAC/AUTO (recommended) - Dynamic IPv6 from network" \
         "dhcp" "DHCPv6 - DHCP-assigned IPv6 address" \
@@ -1902,7 +1888,7 @@ advanced_settings() {
         esac
         [[ "$STEP" == 10 ]] || _ipv6_method="$ipv6_choice"
       else
-        wizard_navigation || ((STEP--))
+        ((STEP--))
       fi
       ;;
 
@@ -1912,13 +1898,13 @@ advanced_settings() {
     11)
       if result=$(whiptail --backtitle "$backtitle" \
         --title "MTU SIZE" \
-        --ok-button "Next" --cancel-button "Back / Cancel" \
+        --ok-button "Next" --cancel-button "Back" \
         --inputbox "\nSet Interface MTU Size\n(leave blank for default 1500)" 12 58 "$_mtu" \
         3>&1 1>&2 2>&3); then
         _mtu="$result"
         ((STEP++))
       else
-        wizard_navigation || ((STEP--))
+        ((STEP--))
       fi
       ;;
 
@@ -1928,13 +1914,13 @@ advanced_settings() {
     12)
       if result=$(whiptail --backtitle "$backtitle" \
         --title "DNS SEARCH DOMAIN" \
-        --ok-button "Next" --cancel-button "Back / Cancel" \
+        --ok-button "Next" --cancel-button "Back" \
         --inputbox "\nSet DNS Search Domain\n(leave blank to use host setting)" 12 58 "$_sd" \
         3>&1 1>&2 2>&3); then
         _sd="$result"
         ((STEP++))
       else
-        wizard_navigation || ((STEP--))
+        ((STEP--))
       fi
       ;;
 
@@ -1944,13 +1930,13 @@ advanced_settings() {
     13)
       if result=$(whiptail --backtitle "$backtitle" \
         --title "DNS SERVER" \
-        --ok-button "Next" --cancel-button "Back / Cancel" \
+        --ok-button "Next" --cancel-button "Back" \
         --inputbox "\nSet DNS Server IP\n(leave blank to use host setting)" 12 58 "$_ns" \
         3>&1 1>&2 2>&3); then
         _ns="$result"
         ((STEP++))
       else
-        wizard_navigation || ((STEP--))
+        ((STEP--))
       fi
       ;;
 
@@ -1960,13 +1946,13 @@ advanced_settings() {
     14)
       if result=$(whiptail --backtitle "$backtitle" \
         --title "MAC ADDRESS" \
-        --ok-button "Next" --cancel-button "Back / Cancel" \
+        --ok-button "Next" --cancel-button "Back" \
         --inputbox "\nSet MAC Address\n(leave blank for auto-generated)" 12 58 "$_mac" \
         3>&1 1>&2 2>&3); then
         _mac="$result"
         ((STEP++))
       else
-        wizard_navigation || ((STEP--))
+        ((STEP--))
       fi
       ;;
 
@@ -1976,13 +1962,13 @@ advanced_settings() {
     15)
       if result=$(whiptail --backtitle "$backtitle" \
         --title "VLAN TAG" \
-        --ok-button "Next" --cancel-button "Back / Cancel" \
+        --ok-button "Next" --cancel-button "Back" \
         --inputbox "\nSet VLAN Tag\n(leave blank for no VLAN)" 12 58 "$_vlan" \
         3>&1 1>&2 2>&3); then
         _vlan="$result"
         ((STEP++))
       else
-        wizard_navigation || ((STEP--))
+        ((STEP--))
       fi
       ;;
 
@@ -1992,14 +1978,14 @@ advanced_settings() {
     16)
       if result=$(whiptail --backtitle "$backtitle" \
         --title "CONTAINER TAGS" \
-        --ok-button "Next" --cancel-button "Back / Cancel" \
+        --ok-button "Next" --cancel-button "Back" \
         --inputbox "\nSet Custom Tags (semicolon-separated)\n(remove all for no tags)" 12 58 "$_tags" \
         3>&1 1>&2 2>&3); then
         _tags="${result:-;}"
         _tags=$(echo "$_tags" | tr -d '[:space:]')
         ((STEP++))
       else
-        wizard_navigation || ((STEP--))
+        ((STEP--))
       fi
       ;;
 
@@ -2012,10 +1998,11 @@ advanced_settings() {
     # STEP 18: FUSE Support
     # ═══════════════════════════════════════════════════════════════════════════
     18)
-      if ! result=$(wizard_boolean "FUSE SUPPORT" "$_enable_fuse" "Enable FUSE for rclone, mergerfs or AppImage?" 14 58); then
-        wizard_navigation || STEP=16
+      result=$(wizard_boolean "FUSE SUPPORT" "$_enable_fuse" "Enable FUSE for rclone, mergerfs or AppImage?" 14 58) || {
+        [[ $? != 130 ]] || exit_script
+        STEP=16
         continue
-      fi
+      }
       _enable_fuse="$result"
       ((STEP++))
       ;;
@@ -2024,10 +2011,11 @@ advanced_settings() {
     # STEP 19: TUN/TAP Support
     # ═══════════════════════════════════════════════════════════════════════════
     19)
-      if ! result=$(wizard_boolean "TUN/TAP SUPPORT" "$_enable_tun" "Enable TUN/TAP for VPNs and network tunnels?" 14 62); then
-        wizard_navigation || ((STEP--))
+      result=$(wizard_boolean "TUN/TAP SUPPORT" "$_enable_tun" "Enable TUN/TAP for VPNs and network tunnels?" 14 62) || {
+        [[ $? != 130 ]] || exit_script
+        ((STEP--))
         continue
-      fi
+      }
       _enable_tun="$result"
       ((STEP++))
       ;;
@@ -2038,13 +2026,12 @@ advanced_settings() {
     20)
       local nesting_default="${pending_type:-${_enable_nesting:-$_ct_type}}"
       case "${nesting_default%%[[:space:]]*}" in 1|yes|true|on) nesting_default=1 ;; *) nesting_default=0 ;; esac
-      if ! result=$(wizard_boolean "NESTING SUPPORT" "$nesting_default" "Enable nesting?\nHelps modern systemd and supports Docker and nested containers." 14 66); then
-        if ! wizard_navigation; then
-          pending_type=""
-          ((STEP--))
-        fi
+      result=$(wizard_boolean "NESTING SUPPORT" "$nesting_default" "Enable nesting?\nHelps modern systemd and supports Docker and nested containers." 14 66) || {
+        [[ $? != 130 ]] || exit_script
+        pending_type=""
+        ((STEP--))
         continue
-      fi
+      }
       if [[ "$result" == yes ]]; then
         _enable_nesting=1
       else
@@ -2066,10 +2053,11 @@ advanced_settings() {
     # STEP 21: GPU Passthrough
     # ═══════════════════════════════════════════════════════════════════════════
     21)
-      if ! result=$(wizard_boolean "GPU PASSTHROUGH" "$_enable_gpu" "Enable GPU passthrough for hardware acceleration?" 16 62); then
-        wizard_navigation || ((STEP--))
+      result=$(wizard_boolean "GPU PASSTHROUGH" "$_enable_gpu" "Enable GPU passthrough for hardware acceleration?" 16 62) || {
+        [[ $? != 130 ]] || exit_script
+        ((STEP--))
         continue
-      fi
+      }
       _enable_gpu="$result"
       ((STEP++))
       ;;
@@ -2078,10 +2066,11 @@ advanced_settings() {
     # STEP 22: Keyctl Support (Docker/systemd)
     # ═══════════════════════════════════════════════════════════════════════════
     22)
-      if ! result=$(wizard_boolean "KEYCTL SUPPORT" "$_enable_keyctl" "Enable Keyctl for Docker and systemd-networkd?" 16 62); then
-        wizard_navigation || ((STEP--))
+      result=$(wizard_boolean "KEYCTL SUPPORT" "$_enable_keyctl" "Enable Keyctl for Docker and systemd-networkd?" 16 62) || {
+        [[ $? != 130 ]] || exit_script
+        ((STEP--))
         continue
-      fi
+      }
       if [[ "$result" == yes ]]; then _enable_keyctl=1; else _enable_keyctl=0; fi
       ((STEP++))
       ;;
@@ -2090,10 +2079,11 @@ advanced_settings() {
     # STEP 23: APT Cacher Proxy
     # ═══════════════════════════════════════════════════════════════════════════
     23)
-      if ! result=$(wizard_boolean "APT CACHER PROXY" "$_apt_cacher" "Use an APT Cacher-NG proxy on your network?" 14 62); then
-        wizard_navigation || ((STEP--))
+      result=$(wizard_boolean "APT CACHER PROXY" "$_apt_cacher" "Use an APT Cacher-NG proxy on your network?" 14 62) || {
+        [[ $? != 130 ]] || exit_script
+        ((STEP--))
         continue
-      fi
+      }
       _apt_cacher="$result"
       if [[ "$result" == yes ]]; then
         result=$(whiptail --backtitle "$backtitle" --title "APT CACHER IP" \
@@ -2116,7 +2106,7 @@ advanced_settings() {
 
       if result=$(whiptail --backtitle "$backtitle" \
         --title "CONTAINER TIMEZONE" \
-        --ok-button "Next" --cancel-button "Back / Cancel" \
+        --ok-button "Next" --cancel-button "Back" \
         --inputbox "Host timezone: ${_host_timezone:-unknown}\n\nEnter a timezone, e.g. Europe/Berlin.\nLeave blank to use the host timezone." 14 62 "$_ct_timezone" \
         3>&1 1>&2 2>&3); then
         if [[ -n "$result" ]] && ! validate_timezone_identifier "$result"; then
@@ -2126,7 +2116,7 @@ advanced_settings() {
         _ct_timezone="$result"
         ((STEP++))
       else
-        wizard_navigation || ((STEP--))
+        ((STEP--))
       fi
       ;;
 
@@ -2134,10 +2124,11 @@ advanced_settings() {
     # STEP 25: Container Protection
     # ═══════════════════════════════════════════════════════════════════════════
     25)
-      if ! result=$(wizard_boolean "CONTAINER PROTECTION" "$_protect_ct" "Protect this container from deletion?" 14 62); then
-        wizard_navigation || ((STEP--))
+      result=$(wizard_boolean "CONTAINER PROTECTION" "$_protect_ct" "Protect this container from deletion?" 14 62) || {
+        [[ $? != 130 ]] || exit_script
+        ((STEP--))
         continue
-      fi
+      }
       _protect_ct="$result"
       ((STEP++))
       ;;
@@ -2146,10 +2137,11 @@ advanced_settings() {
     # STEP 26: Device Node Creation (mknod)
     # ═══════════════════════════════════════════════════════════════════════════
     26)
-      if ! result=$(wizard_boolean "DEVICE NODE CREATION" "$_enable_mknod" "Allow device node creation (mknod)? Experimental. Requires kernel 5.3 or later." 14 62); then
-        wizard_navigation || ((STEP--))
+      result=$(wizard_boolean "DEVICE NODE CREATION" "$_enable_mknod" "Allow device node creation (mknod)? Experimental. Requires kernel 5.3 or later." 14 62) || {
+        [[ $? != 130 ]] || exit_script
+        ((STEP--))
         continue
-      fi
+      }
       if [[ "$result" == yes ]]; then _enable_mknod=1; else _enable_mknod=0; fi
       ((STEP++))
       ;;
@@ -2163,13 +2155,13 @@ advanced_settings() {
 
       if result=$(whiptail --backtitle "$backtitle" \
         --title "MOUNT FILESYSTEMS" \
-        --ok-button "Next" --cancel-button "Back / Cancel" \
+        --ok-button "Next" --cancel-button "Back" \
         --inputbox "\nAllow specific filesystem mounts.\n\nComma-separated list: nfs, cifs, fuse, ext4, etc.\nLeave empty for defaults (none).\n\nCurrent: $mount_hint" 14 62 "$_mount_fs" \
         3>&1 1>&2 2>&3); then
         _mount_fs="$result"
         ((STEP++))
       else
-        wizard_navigation || ((STEP--))
+        ((STEP--))
       fi
       ;;
 
@@ -2177,10 +2169,11 @@ advanced_settings() {
     # STEP 28: Verbose Mode
     # ═══════════════════════════════════════════════════════════════════════════
     28)
-      if ! result=$(wizard_boolean "VERBOSE MODE" "$_verbose" "Show detailed installation output?" 12 58); then
-        wizard_navigation || ((STEP--))
+      result=$(wizard_boolean "VERBOSE MODE" "$_verbose" "Show detailed installation output?" 12 58) || {
+        [[ $? != 130 ]] || exit_script
+        ((STEP--))
         continue
-      fi
+      }
       _verbose="$result"
       ((STEP++))
       ;;
@@ -2193,7 +2186,7 @@ advanced_settings() {
         record="$(find_downloaded_template_record "$var_os" "$var_version" "$pool")"
         [[ -z "$record" ]] || pool="${record%%$'\t'*}"
       fi
-      if select_storage "$role" "$pool" "Back / Cancel"; then
+      if select_storage "$role" "$pool" "Back"; then
         if [[ "$role" == template ]]; then
           template_pool="$STORAGE_RESULT"
         else
@@ -2202,7 +2195,7 @@ advanced_settings() {
         ((STEP++))
       else
         [[ $? == 1 ]] || exit 1
-        wizard_navigation || ((STEP--))
+        ((STEP--))
       fi
       ;;
     31)
@@ -2861,10 +2854,10 @@ configure_ssh_settings() {
       fi
       phase=2 ;;
     2)
-      SSH=$(wizard_boolean "SSH ACCESS" "$default_ssh" "Install the selected SSH keys for root?\nHardening disables root login." 12 64) || { wizard_navigation || phase=1; continue; }
+      SSH=$(wizard_boolean "SSH ACCESS" "$default_ssh" "Install the selected SSH keys for root?\nHardening disables root login." 12 64) || { [[ $? != 130 ]] || exit_script; phase=1; continue; }
       phase=3 ;;
     3)
-      choice=$(wizard_boolean "USER SETUP" "${SEC_CREATE_USER:-yes}" "Create a non-root user?" 10 58) || { wizard_navigation || { if [[ -s "$SSH_KEYS_FILE" ]]; then phase=2; else phase=1; fi; }; continue; }
+      choice=$(wizard_boolean "USER SETUP" "${SEC_CREATE_USER:-yes}" "Create a non-root user?" 10 58) || { [[ $? != 130 ]] || exit_script; if [[ -s "$SSH_KEYS_FILE" ]]; then phase=2; else phase=1; fi; continue; }
       SEC_CREATE_USER="$choice"
       SEC_USER_PASS=""
       if [[ "$choice" == yes ]]; then
@@ -2877,15 +2870,15 @@ configure_ssh_settings() {
         phase=7
       fi ;;
     4)
-      choice=$(prompt_security_username "$backtitle" "Back / Cancel" "${SEC_USER:-}") || { wizard_navigation || phase=3; continue; }
+      choice=$(prompt_security_username "$backtitle" "Back" "${SEC_USER:-}") || { phase=3; continue; }
       SEC_USER="$choice"
       phase=5 ;;
     5)
-      choice=$(wizard_boolean "USER PASSWORD" yes "Set password for $SEC_USER? No leaves password login disabled." 10 58) || { wizard_navigation || phase=4; continue; }
+      choice=$(wizard_boolean "USER PASSWORD" yes "Set password for $SEC_USER? No leaves password login disabled." 10 58) || { [[ $? != 130 ]] || exit_script; phase=4; continue; }
       SEC_USER_PASS=""
       if [[ "$choice" == yes ]]; then phase=6; else phase=7; fi ;;
     6)
-      user_password=$(whiptail --title "USER PASSWORD" --cancel-button "Back / Cancel" --passwordbox "Password for $SEC_USER" 8 58 3>&1 1>&2 2>&3) || { wizard_navigation || phase=5; continue; }
+      user_password=$(whiptail --title "USER PASSWORD" --cancel-button "Back" --passwordbox "Password for $SEC_USER" 8 58 3>&1 1>&2 2>&3) || { phase=5; continue; }
       confirmation=$(whiptail --title "USER PASSWORD" --cancel-button Back --passwordbox "Confirm password" 8 58 3>&1 1>&2 2>&3) || continue
       if [[ -z "$user_password" || "$user_password" != "$confirmation" ]]; then
         whiptail --msgbox "Enter matching, nonempty passwords." 8 58
@@ -2903,9 +2896,15 @@ configure_ssh_settings() {
         fi
         [[ "$SEC_SSH_HARDEN" != yes ]] || SSH=no
         break
+      else
+        [[ $? != 130 ]] || exit_script
       fi
-      if ! wizard_navigation; then
-        if [[ "$SEC_CREATE_USER" == yes ]]; then phase=5; else phase=3; fi
+      if [[ -n "$SEC_USER_PASS" ]]; then
+        phase=6
+      elif [[ "$SEC_CREATE_USER" == yes ]]; then
+        phase=5
+      else
+        phase=3
       fi ;;
     esac
   done

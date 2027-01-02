@@ -26,7 +26,7 @@ The bootstrap downloads the installer and four helper files from the `main` bran
 - Unprivileged containers default to nesting enabled for compatibility with newer systemd releases and Docker. Privileged containers default to nesting disabled.
 - Template storage needs `vztmpl` content and disk storage needs `rootdir`. Offline pools are skipped. If a healthy pool responds slowly, set `export LXC_STORAGE_PROBE_TIMEOUT=10` before starting. The default is three seconds per probe.
 - Guest setup configures UFW to deny unsolicited incoming connections while allowing SSH and TCP ports 80 and 443. It also enables fail2ban for SSH.
-- Use a terminal at least 52 columns wide and 16 rows tall. On Yes/No screens, use Left or Right and Enter. Where shown, B opens Back / Cancel.
+- Use a terminal at least 52 columns wide and 16 rows tall. On Yes/No screens, use Left or Right and Enter. Back returns directly to the previous step. Where shown, press B to go back or Ctrl+C to cancel.
 - The host build log is written to `/tmp/create-lxc-<session>.log` by default. To check a new container, replace 203 with its actual ID in the commands below.
 
 ```bash

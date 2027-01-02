@@ -823,22 +823,20 @@ ensure_os_selected() {
 
 # Track partial creations to offer cleanup on exit
 cleanup_partial_ct() {
-  if [[ "${CT_CREATED:-0}" == "1" && "${INSTALL_COMPLETE:-0}" != "1" ]]; then
-    local prompt="Container ${CTID:-?} was created but setup did not finish. Destroy it now?"
-    if command -v whiptail >/dev/null 2>&1; then
-      if whiptail --yesno "$prompt" 12 70; then
-        pct stop "${CTID}" >/dev/null 2>&1 || true
-        pct destroy "${CTID}" >/dev/null 2>&1 || true
-      fi
-    else
-      read -r -p "$prompt [y/N] " _ans
-      case "${_ans,,}" in
-      y | yes)
-        pct stop "${CTID}" >/dev/null 2>&1 || true
-        pct destroy "${CTID}" >/dev/null 2>&1 || true
-        ;;
-      esac
+  [[ "${CT_CREATED:-0}" == 1 && "${INSTALL_COMPLETE:-0}" != 1 ]] || return 0
+  [[ "${CTID:-}" =~ ^[1-9][0-9]{2,8}$ && "$CTID" == "${CT_ID:-}" ]] || return 0
+  [[ "${CT_CLEANUP_OFFERED:-0}" != 1 ]] || return 0
+  CT_CLEANUP_OFFERED=1
+  if [[ -t 0 ]] && command -v whiptail >/dev/null 2>&1 &&
+    whiptail --defaultno --yes-button Destroy --no-button Keep \
+      --yesno "Setup did not finish. Destroy container $CTID and its data?" 10 68; then
+    if pct stop "$CTID" && pct destroy "$CTID"; then
+      CT_CREATED=0
+      return 0
     fi
+    echo "Cleanup failed for container $CTID." >&2
+  else
+    echo "Container $CTID retained for inspection. Setup is incomplete." >&2
   fi
 }
 
@@ -3499,7 +3497,8 @@ verify_installed_keys() {
 # Put global settings before distro includes. Check the candidate before replacing
 # the original and roll back on a failed restart.
 apply_ssh_hardening() {
-  validate_security_username "$1" && verify_installed_keys "$1" || return 1
+  validate_security_username "$1" || { msg_error "Invalid SSH account name"; return 1; }
+  verify_installed_keys "$1" || { msg_error "Cannot reverify installed SSH keys for $1"; return 1; }
   pct exec "$CTID" -- bash -ceu '
     config=/etc/ssh/sshd_config
     candidate=$(mktemp "$config.new.XXXXXX")
@@ -3513,19 +3512,50 @@ apply_ssh_hardening() {
       echo "PubkeyAuthentication yes"
       cat "$config"
     } >"$candidate"
-    /usr/sbin/sshd -t -f "$candidate"
-    policy=$(/usr/sbin/sshd -T -f "$candidate" -C "user=$1,host=localhost,addr=127.0.0.1")
-    grep -Eq "^authorizedkeysfile .*([.]ssh/authorized_keys)( |$)" <<<"$policy"
-    grep -qx "pubkeyauthentication yes" <<<"$policy"
-    grep -qx "passwordauthentication no" <<<"$policy"
-    grep -qx "kbdinteractiveauthentication no" <<<"$policy"
-    root_policy=$(/usr/sbin/sshd -T -f "$candidate" -C "user=root,host=localhost,addr=127.0.0.1")
-    grep -qx "permitrootlogin no" <<<"$root_policy"
+    fail_policy() {
+      printf "SSH hardening failed: %s\n" "$1" >&2
+      exit 1
+    }
+    # OpenSSH 10.4 prints mixed-case directive names. Paths remain case-sensitive.
+    check_policy() {
+      local account="$1" policy directive value path found=no
+      local pubkey="" password="" interactive="" root_login=""
+      policy=$(/usr/sbin/sshd -T -f "$candidate" -C "user=$account,host=localhost,addr=127.0.0.1") ||
+        fail_policy "cannot read effective sshd settings for $account"
+      policy=$(awk "{ \$1=tolower(\$1); print }" <<<"$policy") || fail_policy "cannot parse sshd settings"
+      while read -r directive value; do
+        case "$directive" in
+          authorizedkeysfile)
+            local -a paths
+            read -ra paths <<<"$value"
+            for path in "${paths[@]}"; do
+              case "$path" in
+                .ssh/authorized_keys|%h/.ssh/authorized_keys|/home/%u/.ssh/authorized_keys|"/home/$account/.ssh/authorized_keys") found=yes ;;
+              esac
+            done ;;
+          pubkeyauthentication) pubkey="$value" ;;
+          passwordauthentication) password="$value" ;;
+          kbdinteractiveauthentication) interactive="$value" ;;
+          permitrootlogin) root_login="$value" ;;
+        esac
+      done <<<"$policy"
+      if [[ "$account" == root ]]; then
+        [[ "$root_login" == no ]] || fail_policy "expected PermitRootLogin no"
+      else
+        [[ "$found" == yes ]] || fail_policy "AuthorizedKeysFile does not include /home/$account/.ssh/authorized_keys"
+        [[ "$pubkey" == yes ]] || fail_policy "expected PubkeyAuthentication yes for $account"
+        [[ "$password" == no ]] || fail_policy "expected PasswordAuthentication no for $account"
+        [[ "$interactive" == no ]] || fail_policy "expected KbdInteractiveAuthentication no for $account"
+      fi
+    }
+    /usr/sbin/sshd -t -f "$candidate" || fail_policy "sshd syntax or host key check failed"
+    check_policy "$1"
+    check_policy root
     mv "$candidate" "$config"
     if ! systemctl restart ssh && ! systemctl restart sshd; then
       mv "$backup" "$config"
-      systemctl restart ssh || systemctl restart sshd || echo "SSH recovery failed" >&2
-      exit 1
+      systemctl restart ssh || systemctl restart sshd || fail_policy "restart failed and SSH recovery failed"
+      fail_policy "restart failed, restored the original configuration and restarted SSH"
     fi
   ' bash "$1"
 }
@@ -3678,10 +3708,15 @@ NGINX_HTTP2
 
   if [[ "${SEC_SSH_HARDEN:-no}" == yes ]]; then
     msg_info "Configuring SSH hardening (disable root login and password auth)..."
-    apply_ssh_hardening "$username" || {
-      msg_error "Could not verify or apply SSH hardening. Check the container SSH service."
+    local hardening_error
+    if ! hardening_error=$(apply_ssh_hardening "$username" 2>&1); then
+      hardening_error="${hardening_error:-SSH hardening failed without diagnostic output}"
+      printf '%s\n' "$hardening_error" >&2
+      if [[ -n "${BUILD_LOG:-}" ]]; then
+        printf 'CT %s SSH hardening failed\n%s\n' "$CTID" "$hardening_error" >>"$BUILD_LOG" || true
+      fi
       return 1
-    }
+    fi
     msg_ok "SSH hardening configured"
   else
     msg_info "SSH hardening disabled; preserving the selected root and password SSH policy"

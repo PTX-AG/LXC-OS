@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-SCRIPT_VERSION="Production-nesting-v1"
+SCRIPT_VERSION="Production-2027-01-02-ssh"
 
 echo "LXC-Create Script Version: $SCRIPT_VERSION"
 echo ""
